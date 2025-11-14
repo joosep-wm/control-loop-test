@@ -331,6 +331,85 @@ class SteeringVisualizer:
             bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.8)
         )
 
+    def save_screenshot(self, filename: str = "visualization.png", dpi: int = 150):
+        """Save current visualization to a file.
+
+        Args:
+            filename: Output filename (supports .png, .jpg, .pdf, etc.)
+            dpi: Resolution in dots per inch
+        """
+        self.fig.savefig(filename, dpi=dpi, bbox_inches='tight')
+        print(f"Screenshot saved to: {filename}")
+
+    def set_state(self, s: float = 0.0, h: float = 0.0,
+                  sigma: Optional[float] = None,
+                  L: Optional[float] = None,
+                  W: Optional[float] = None,
+                  k_max: Optional[float] = None,
+                  Kp: Optional[float] = None,
+                  Kd: Optional[float] = None):
+        """Set controller state programmatically without GUI interaction.
+
+        Args:
+            s: Steering input [-1..1]
+            h: Throttle input [-1..1]
+            sigma: Rear-steer ratio (None = keep current)
+            L: Wheelbase (None = keep current)
+            W: Track width (None = keep current)
+            k_max: Maximum curvature (None = keep current)
+            Kp: Proportional gain (None = keep current)
+            Kd: Derivative gain (None = keep current)
+        """
+        # Update config parameters if provided
+        if sigma is not None:
+            self.config.sigma = sigma
+            if hasattr(self, 'slider_sigma'):
+                self.slider_sigma.set_val(sigma)
+        if L is not None:
+            self.config.L = L
+            if hasattr(self, 'slider_L'):
+                self.slider_L.set_val(L)
+        if W is not None:
+            self.config.W = W
+            if hasattr(self, 'slider_W'):
+                self.slider_W.set_val(W)
+        if k_max is not None:
+            self.config.k_max = k_max
+            if hasattr(self, 'slider_kmax'):
+                self.slider_kmax.set_val(k_max)
+        if Kp is not None:
+            self.config.Kp = Kp
+            if hasattr(self, 'slider_kp'):
+                self.slider_kp.set_val(Kp)
+        if Kd is not None:
+            self.config.Kd = Kd
+            if hasattr(self, 'slider_kd'):
+                self.slider_kd.set_val(Kd)
+
+        # Update joystick inputs
+        self.controller.set_joystick_input(s, h)
+        if hasattr(self, 'slider_s'):
+            self.slider_s.set_val(s)
+        if hasattr(self, 'slider_h'):
+            self.slider_h.set_val(h)
+
+        # Update visualization
+        self.update()
+
+    def render(self, filename: Optional[str] = None, dpi: int = 150):
+        """Render current state and optionally save to file.
+
+        This is useful for non-interactive rendering where you want to
+        set state programmatically and capture screenshots without showing the GUI.
+
+        Args:
+            filename: If provided, save screenshot to this file
+            dpi: Resolution for saved image
+        """
+        self.update()
+        if filename:
+            self.save_screenshot(filename, dpi)
+
     def show(self):
         """Display the interactive visualization."""
         plt.show()
