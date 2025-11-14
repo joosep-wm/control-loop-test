@@ -3,13 +3,21 @@
 import matplotlib
 matplotlib.use('Agg')  # Non-interactive backend for automated rendering
 
+import os
+from datetime import datetime
 from steering_control import Config, SteeringController
 from ui import SteeringVisualizer
 
 
 def main():
     """Capture screenshots of various steering scenarios."""
+    # Create timestamped output directory
+    timestamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    output_dir = f"screenshots/{timestamp}"
+    os.makedirs(output_dir, exist_ok=True)
+
     print("Generating visualization screenshots...")
+    print(f"Output directory: {output_dir}")
     print()
 
     # Create controller with default config
@@ -101,7 +109,7 @@ def main():
 
         # Set state and render
         visualizer.set_state(**scenario)
-        filename = f"screenshots/{name}.png"
+        filename = f"{output_dir}/{name}.png"
         visualizer.render(filename=filename, dpi=150)
 
         print(f"    → {filename}")
@@ -109,7 +117,7 @@ def main():
 
     print("=" * 60)
     print("All screenshots generated successfully!")
-    print("Check the 'screenshots/' directory to view them.")
+    print(f"Screenshots saved to: {output_dir}")
     print()
 
 

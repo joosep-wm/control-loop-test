@@ -37,6 +37,84 @@ The test suite (`test_steering.py`) verifies all control calculations:
 
 Always run tests after modifying control logic in `steering_control/` module.
 
+### Visual Testing (for AI Agents)
+
+The visualizer supports programmatic rendering for AI-driven development, allowing Claude Code to verify implementations visually.
+
+**Quick Start:**
+```python
+# Use non-interactive backend
+import matplotlib
+matplotlib.use('Agg')
+
+from steering_control import Config, SteeringController
+from ui import SteeringVisualizer
+
+# Create visualizer
+controller = SteeringController(Config())
+viz = SteeringVisualizer(controller)
+
+# Set state and capture screenshot
+viz.set_state(s=0.6, h=0.5, sigma=0.7)  # Crab steering left
+viz.render(filename="screenshots/test_crab_left.png")
+```
+
+**Available Methods:**
+- `set_state(s, h, sigma, L, W, k_max, Kp, Kd)`: Set controller parameters programmatically
+- `render(filename)`: Update visualization and optionally save screenshot
+- `save_screenshot(filename, dpi)`: Save current state to file
+
+**Screenshot Management:**
+- All screenshots saved to `screenshots/` directory (gitignored)
+- Use timestamped subdirectories for test runs: `screenshots/2025-01-14_153045/`
+- Or organize by feature: `screenshots/steering_modes/`, `screenshots/edge_cases/`
+- Claude Code can read PNG files with the Read tool to verify visual output
+
+**Example Test Script Pattern:**
+```python
+import matplotlib
+matplotlib.use('Agg')
+from datetime import datetime
+from steering_control import SteeringController, Config
+from ui import SteeringVisualizer
+
+# Create output directory for this run
+timestamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+output_dir = f"screenshots/{timestamp}"
+os.makedirs(output_dir, exist_ok=True)
+
+# Test scenarios
+viz = SteeringVisualizer(SteeringController(Config()))
+
+test_cases = [
+    {"name": "straight", "s": 0.0, "h": 0.5, "sigma": 0.0},
+    {"name": "left_turn", "s": 0.6, "h": 0.5, "sigma": 0.0},
+    {"name": "crab_left", "s": 0.6, "h": 0.5, "sigma": 0.7},
+]
+
+for test in test_cases:
+    name = test.pop("name")
+    viz.set_state(**test)
+    viz.render(f"{output_dir}/{name}.png")
+```
+
+**When to Use Visual Testing:**
+- After implementing new steering modes or kinematics changes
+- To verify Ackermann geometry is correct (check wheel angles match spec)
+- To debug turning radius calculations (red circle should be accurate)
+- To validate edge cases (max steering, zero steering, reverse, etc.)
+- To demonstrate new features to users
+
+**What to Check in Screenshots:**
+- Wheel orientations (blue rectangles and arrows)
+- Ackermann geometry: inside wheel steers more than outside wheel
+- Error values (yellow boxes): should be ~0.000 for perfect tracking
+- Turning radius circle (red) and center of rotation
+- Parameter values in control state panel (left side)
+- Drive commands: inner wheels should have lower omega and tau than outer wheels
+
+See `test_visualization.py` for a complete example generating multiple test scenarios.
+
 ## Architecture
 
 ### Core Module: `steering_control/`
