@@ -36,6 +36,10 @@ class Config:
     Kd: float = 0.5         # Derivative gain for steering control
     allowed_error_difference: float = 0.1  # Max deviation between wheels on same axle (rad)
 
+    # Coordination parameters (for handling stuck/slipping wheels)
+    coordination_threshold: float = 0.10  # Error difference threshold to trigger coordination (rad)
+    coordination_factor: float = 0.0      # Duty reduction for ahead wheel (0.0 = full wait, 1.0 = no coordination)
+
     # Drive parameters
     omega_max: float = 10.0  # Maximum wheel angular speed (rad/s)
     tau_max: float = 50.0    # Maximum wheel torque (Nm)

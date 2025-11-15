@@ -32,10 +32,12 @@ class ControlState:
     # Per-wheel measured angles and velocities
     theta_meas: Dict[WheelIndex, float] = None
     theta_dot_meas: Dict[WheelIndex, float] = None
+    n: Dict[WheelIndex, float] = None  # Measured rotations (turns)
 
     # Per-wheel errors
     e: Dict[WheelIndex, float] = None  # Raw errors
     e_sync: Dict[WheelIndex, float] = None  # Synchronized errors
+    delta_e: Dict[WheelIndex, float] = None  # Error deviation from axle mean
 
     # Control outputs
     u: Dict[WheelIndex, float] = None  # Duty cycles [-1..1]
@@ -55,10 +57,14 @@ class ControlState:
             self.theta_meas = {w: 0.0 for w in WheelIndex}
         if self.theta_dot_meas is None:
             self.theta_dot_meas = {w: 0.0 for w in WheelIndex}
+        if self.n is None:
+            self.n = {w: 0.0 for w in WheelIndex}
         if self.e is None:
             self.e = {w: 0.0 for w in WheelIndex}
         if self.e_sync is None:
             self.e_sync = {w: 0.0 for w in WheelIndex}
+        if self.delta_e is None:
+            self.delta_e = {w: 0.0 for w in WheelIndex}
         if self.u is None:
             self.u = {w: 0.0 for w in WheelIndex}
         if self.omega_cmd is None:
@@ -84,6 +90,10 @@ class SteeringController:
 
         # Measured steering rod rotations (simulated for visualization)
         self.n = {wheel: 0.0 for wheel in WheelIndex}
+
+        # Manual override state for visualization/testing
+        self.manual_override_enabled = {wheel: False for wheel in WheelIndex}
+        self.manual_override_rotations = {wheel: 0.0 for wheel in WheelIndex}
 
     def set_joystick_input(self, s: float, h: float):
         """Set joystick inputs.
@@ -143,6 +153,7 @@ class SteeringController:
             a = self.config.rad_per_turn[wheel]
             b = self.config.steering_offset[wheel]
             self.state.theta_meas[wheel] = a * self.n[wheel] + b
+            self.state.n[wheel] = self.n[wheel]  # Copy to state for visualization
 
     def compute_steering_errors(self):
         """Compute steering errors and apply per-axle synchronization.
@@ -164,26 +175,57 @@ class SteeringController:
         for wheel in [WheelIndex.FL, WheelIndex.FR]:
             delta_e = self.state.e[wheel] - e_front
             delta_e_lim = clamp(delta_e, -d_wheel, d_wheel)
+            self.state.delta_e[wheel] = delta_e  # Store unclamped deviation
             self.state.e_sync[wheel] = e_front + delta_e_lim
 
         # Rear axle
         for wheel in [WheelIndex.RL, WheelIndex.RR]:
             delta_e = self.state.e[wheel] - e_rear
             delta_e_lim = clamp(delta_e, -d_wheel, d_wheel)
+            self.state.delta_e[wheel] = delta_e  # Store unclamped deviation
             self.state.e_sync[wheel] = e_rear + delta_e_lim
 
     def compute_control_outputs(self):
         """Compute steering control outputs (duty cycles).
 
-        Implements Section 7 of the spec: Steering Control Law.
+        Implements Section 7 of the spec: Steering Control Law with coordination.
+
+        Coordination logic: When wheels on the same axle have significantly different
+        errors (one stuck/slipping), the "ahead" wheel (smaller error) waits for the
+        "behind" wheel (larger error) to catch up.
         """
+        # Step 1: Compute base PD control for all wheels
         for wheel in WheelIndex:
             # PD control: u = Kp * e_sync - Kd * theta_dot_meas
             self.state.u[wheel] = (
                 self.config.Kp * self.state.e_sync[wheel]
                 - self.config.Kd * self.state.theta_dot_meas[wheel]
             )
-            # Clamp to duty cycle limits
+
+        # Step 2: Apply per-axle coordination
+        threshold = self.config.coordination_threshold
+        coord_factor = self.config.coordination_factor
+
+        # Front axle coordination
+        e_fl = abs(self.state.e[WheelIndex.FL])
+        e_fr = abs(self.state.e[WheelIndex.FR])
+        if abs(e_fl - e_fr) > threshold:
+            if e_fl < e_fr:  # FL is ahead, FR is behind
+                self.state.u[WheelIndex.FL] *= coord_factor
+            else:  # FR is ahead, FL is behind
+                self.state.u[WheelIndex.FR] *= coord_factor
+
+        # Rear axle coordination
+        e_rl = abs(self.state.e[WheelIndex.RL])
+        e_rr = abs(self.state.e[WheelIndex.RR])
+        if abs(e_rl - e_rr) > threshold:
+            if e_rl < e_rr:  # RL is ahead, RR is behind
+                self.state.u[WheelIndex.RL] *= coord_factor
+            else:  # RR is ahead, RL is behind
+                self.state.u[WheelIndex.RR] *= coord_factor
+
+        # Step 3: Clamp all duties to valid range
+        for wheel in WheelIndex:
             self.state.u[wheel] = clamp(self.state.u[wheel], -1.0, 1.0)
 
     def compute_drive_commands(self):
@@ -233,6 +275,49 @@ class SteeringController:
             Current control state
         """
         return self.state
+
+    def set_manual_override(self, wheel: WheelIndex, enabled: bool, rotation: float = 0.0):
+        """Set manual override for a wheel's measured rotation.
+
+        Used for visualization/testing to simulate tracking errors.
+
+        Args:
+            wheel: Which wheel to override
+            enabled: Whether manual override is active for this wheel
+            rotation: The manual rotation value to use (in tachometer turns)
+        """
+        self.manual_override_enabled[wheel] = enabled
+        if enabled:
+            self.manual_override_rotations[wheel] = rotation
+
+    def apply_measurement_simulation(self):
+        """Apply measurement simulation with optional per-wheel manual overrides.
+
+        For each wheel:
+        - If manual override is enabled: use the manual rotation value
+        - Otherwise: simulate perfect tracking (measured = commanded)
+
+        This is useful for visualization and testing tracking errors.
+        """
+        for wheel in WheelIndex:
+            if self.manual_override_enabled[wheel]:
+                # Use manual override value
+                self.n[wheel] = self.manual_override_rotations[wheel]
+            else:
+                # Compute perfect tracking rotation
+                a = self.config.rad_per_turn[wheel]
+                b = self.config.steering_offset[wheel]
+                if a != 0:
+                    self.n[wheel] = (self.state.theta_cmd[wheel] - b) / a
+                else:
+                    self.n[wheel] = 0.0
+
+        # Update measured angles from all rotation values
+        self.update_measured_angles()
+
+        # Set velocities to zero (static visualization)
+        for wheel in WheelIndex:
+            self.state.theta_dot_meas[wheel] = 0.0
 
     def simulate_perfect_tracking(self):
         """For visualization: simulate perfect steering tracking.

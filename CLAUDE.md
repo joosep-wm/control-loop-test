@@ -115,6 +115,62 @@ for test in test_cases:
 
 See `test_visualization.py` for a complete example generating multiple test scenarios.
 
+### Manual Measured Input Override (Testing)
+
+The visualizer includes per-wheel manual override controls for simulating tracking errors and testing PD control behavior. This feature allows you to manually set measured tachometer rotations for each wheel independently, creating realistic sensor mismatches.
+
+**UI Controls:**
+- Located in the left panel under "Measured Input Override"
+- **4 Checkboxes** (one per wheel: FL, FR, RL, RR): Enable/disable override for each wheel
+- **4 Sliders** (one per wheel): Set manual rotation values in tachometer turns
+  - Range: ±10 turns (dynamically scaled based on k_max and rad_per_turn)
+  - Only active when corresponding checkbox is enabled (grayed out otherwise)
+
+**How It Works:**
+- **Checkbox unchecked**: Wheel uses perfect tracking simulation (measured = commanded)
+- **Checkbox checked**: Wheel uses manual rotation value from slider
+- Measured angles computed via calibration: `theta_meas[i] = rad_per_turn[i] * n[i] + steering_offset[i]`
+- Tracking errors: `e[i] = theta_cmd[i] - theta_meas[i]`
+- Control outputs respond to errors via PD law: `u[i] = Kp * e_sync[i] - Kd * theta_dot_meas[i]`
+
+**Programmatic Usage:**
+```python
+from steering_control import SteeringController, Config, WheelIndex
+from ui import SteeringVisualizer
+
+viz = SteeringVisualizer(SteeringController(Config()))
+
+# Set joystick input for left turn
+viz.set_state(s=0.6, h=0.5)
+
+# Override FL wheel with +2 turn offset (creates tracking error)
+viz.controller.set_manual_override(WheelIndex.FL, enabled=True, rotation=2.0)
+
+# Update and render
+viz.update()
+viz.save_screenshot("screenshots/fl_override.png")
+```
+
+**Use Cases:**
+- **Test PD control gains**: See how Kp and Kd respond to tracking errors
+- **Test per-axle error synchronization**: Override multiple wheels on same axle with different errors
+- **Simulate sensor failures**: Set extreme rotation values to test control saturation
+- **Validate error displays**: Verify yellow error boxes show correct values
+- **Test steering modes with errors**: Combine with crab/opposite steering modes
+
+**Test Suite:**
+Run `test_manual_override.py` to generate comprehensive test scenarios:
+```bash
+uv run python test_manual_override.py
+```
+This creates 10 test cases covering single-wheel, multi-wheel, and extreme error scenarios with screenshots for validation.
+
+**Important Notes:**
+- Overrides only affect visualization/testing - not for production ROS2 integration
+- Angular velocities (`theta_dot_meas`) remain zero for static visualization
+- Only the derivative term in PD control is active (proportional gain Kp)
+- Per-axle synchronization still applies - synchronized errors `e_sync[i]` may differ from raw errors `e[i]`
+
 ## Architecture
 
 ### Core Module: `steering_control/`
