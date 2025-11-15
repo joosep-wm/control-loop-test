@@ -89,11 +89,11 @@ class SteeringVisualizer:
         ax_override_header.text(0.0, 0.5, '── Measured Input Override ──',
                                fontsize=9, fontweight='bold', va='center')
 
-        # Calculate rotation range from angle range
-        # Using default calibration: rad_per_turn = 0.1 rad/turn
-        # For k_max = 1.0 rad, rotation range ≈ ±10 turns
-        rad_per_turn = self.config.rad_per_turn[WheelIndex.FL]  # Use FL as reference
-        n_max = self.config.k_max / rad_per_turn if rad_per_turn != 0 else 10.0
+        # Calculate rotation range from nonlinear calibration
+        # Use the max tachometer values as reference (FL wheel)
+        t_max_in = self.config.t_max_in[WheelIndex.FL]
+        t_max_out = abs(self.config.t_max_out[WheelIndex.FL])
+        n_max = max(t_max_in, t_max_out) * 1.2  # Add 20% margin for override testing
 
         # Create checkboxes and sliders for each wheel
         wheel_list = [WheelIndex.FL, WheelIndex.FR, WheelIndex.RL, WheelIndex.RR]

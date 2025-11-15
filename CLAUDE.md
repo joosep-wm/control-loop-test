@@ -122,14 +122,14 @@ The visualizer includes per-wheel manual override controls for simulating tracki
 **UI Controls:**
 - Located in the left panel under "Measured Input Override"
 - **4 Checkboxes** (one per wheel: FL, FR, RL, RR): Enable/disable override for each wheel
-- **4 Sliders** (one per wheel): Set manual rotation values in tachometer turns
-  - Range: ±10 turns (dynamically scaled based on k_max and rad_per_turn)
+- **4 Sliders** (one per wheel): Set manual rotation values in tachometer units
+  - Range: ±2310 units (120% of max tachometer range from calibration)
   - Only active when corresponding checkbox is enabled (grayed out otherwise)
 
 **How It Works:**
 - **Checkbox unchecked**: Wheel uses perfect tracking simulation (measured = commanded)
 - **Checkbox checked**: Wheel uses manual rotation value from slider
-- Measured angles computed via calibration: `theta_meas[i] = rad_per_turn[i] * n[i] + steering_offset[i]`
+- Measured angles computed via nonlinear calibration: `theta_meas[i] = tacho_to_steering_deg(n[i] - t_center[i], ...)`
 - Tracking errors: `e[i] = theta_cmd[i] - theta_meas[i]`
 - Control outputs respond to errors via PD law: `u[i] = Kp * e_sync[i] - Kd * theta_dot_meas[i]`
 
@@ -199,7 +199,7 @@ The `SteeringController` implements a full control cycle (from `steering-control
 1. **Joystick Input**: `set_joystick_input(s, h)` - steering [-1..1] and throttle [-1..1]
 2. **Curvature**: `k = k_max * s`
 3. **Steering Kinematics**: Compute front/rear axle angles and individual wheel angles using Ackermann geometry
-4. **Feedback**: Convert tachometer rotations to measured steering angles: `theta_meas[i] = a[i] * n[i] + b[i]`
+4. **Feedback**: Convert tachometer rotations to measured steering angles using nonlinear calibration: `theta_meas[i] = deg2rad(tacho_to_steering_deg(n[i] - t_center[i], ...))`
 5. **Per-Axle Error Sync**: Compute steering errors and synchronize wheels on same axle to prevent mechanical binding
 6. **PD Control**: `u[i] = Kp * e_sync[i] - Kd * theta_dot_meas[i]` - compute duty cycles for steering actuators
 7. **Drive Commands**: Compute wheel speeds and torques with differential drive (inner wheels slower/less torque, outer wheels faster/more torque)
@@ -282,7 +282,15 @@ See README.md for complete ROS2 example code.
 
 ## Important Implementation Notes
 
-1. **Calibration Required**: Each wheel needs calibration to convert tachometer rotations to steering angles. Set `rad_per_turn` and `steering_offset` in `Config` per wheel after physical calibration.
+1. **Nonlinear Calibration Required**: Each wheel needs calibration to convert tachometer rotations to steering angles. The physical linkage between steering actuator and wheel creates a nonlinear relationship that is modeled using these parameters in `Config` (per wheel):
+   - `t_center`: Tachometer value at center position (steering angle = 0°)
+   - `t_max_in`: Tachometer value at max-in position (relative to center, typically positive)
+   - `t_max_out`: Tachometer value at max-out position (relative to center, typically negative)
+   - `deg_max_in`: Steering angle at max-in position (degrees, typically positive)
+   - `deg_max_out`: Steering angle at max-out position (degrees, typically negative)
+   - `k_nonlinear`: Nonlinearity shape parameter (0 = linear, >0 = more curve, default 0.5)
+
+   The conversion uses `tacho_to_steering_deg()` in `utils.py` which applies a nonlinear shape function while keeping endpoint values exact. Test your calibration using `test_nonlinear_tacho.py` to verify the tachos-per-degree sensitivity across the range.
 
 2. **Control Mode**: The spec describes torque control mode (send `tau[i]` to motor controllers, use `omega_cmd[i]` as reference). For speed control mode, reverse this: send `omega_cmd[i]` for speed loop, use `tau[i]` as feedforward.
 
@@ -291,7 +299,7 @@ See README.md for complete ROS2 example code.
    - Small angle epsilon (`eps`) prevents division by zero when computing rear wheel scaling factor `g = delta_r / delta_f`
    - Pure crab steer (sigma=1.0) handled specially to avoid division by zero in axle angle computation
 
-4. **Perfect Tracking for Visualization**: The controller includes `simulate_perfect_tracking()` method that sets measured angles equal to commanded angles. This is for static visualization only - in real systems, use actual sensor feedback via `set_measured_rotations()`.
+4. **Perfect Tracking for Visualization**: The controller includes `simulate_perfect_tracking()` method that sets measured angles equal to commanded angles using the inverse nonlinear calibration (`steering_deg_to_tacho()`). This is for static visualization only - in real systems, use actual sensor feedback via `set_measured_rotations()`.
 
 ## Mathematical Specification
 

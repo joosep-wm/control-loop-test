@@ -11,7 +11,7 @@ from .kinematics import (
     compute_turning_factors,
     compute_torque_bias,
 )
-from .utils import clamp
+from .utils import clamp, tacho_to_steering_deg, steering_deg_to_tacho
 
 
 @dataclass
@@ -148,11 +148,21 @@ class SteeringController:
         """Update measured steering angles from rod rotations.
 
         Implements Section 5 of the spec: Steering Feedback.
+        Uses nonlinear calibration to convert tachometer readings to angles.
         """
         for wheel in WheelIndex:
-            a = self.config.rad_per_turn[wheel]
-            b = self.config.steering_offset[wheel]
-            self.state.theta_meas[wheel] = a * self.n[wheel] + b
+            # Convert tachometer reading to steering angle using nonlinear calibration
+            t_rel = self.n[wheel] - self.config.t_center[wheel]
+            angle_deg = tacho_to_steering_deg(
+                t_rel,
+                self.config.t_max_in[wheel],
+                self.config.t_max_out[wheel],
+                self.config.deg_max_in[wheel],
+                self.config.deg_max_out[wheel],
+                self.config.k_nonlinear
+            )
+            # Convert degrees to radians
+            self.state.theta_meas[wheel] = np.deg2rad(angle_deg)
             self.state.n[wheel] = self.n[wheel]  # Copy to state for visualization
 
     def compute_steering_errors(self):
@@ -304,13 +314,17 @@ class SteeringController:
                 # Use manual override value
                 self.n[wheel] = self.manual_override_rotations[wheel]
             else:
-                # Compute perfect tracking rotation
-                a = self.config.rad_per_turn[wheel]
-                b = self.config.steering_offset[wheel]
-                if a != 0:
-                    self.n[wheel] = (self.state.theta_cmd[wheel] - b) / a
-                else:
-                    self.n[wheel] = 0.0
+                # Compute perfect tracking rotation using inverse nonlinear calibration
+                angle_deg = np.rad2deg(self.state.theta_cmd[wheel])
+                t_rel = steering_deg_to_tacho(
+                    angle_deg,
+                    self.config.t_max_in[wheel],
+                    self.config.t_max_out[wheel],
+                    self.config.deg_max_in[wheel],
+                    self.config.deg_max_out[wheel],
+                    self.config.k_nonlinear
+                )
+                self.n[wheel] = t_rel + self.config.t_center[wheel]
 
         # Update measured angles from all rotation values
         self.update_measured_angles()
@@ -327,12 +341,17 @@ class SteeringController:
         """
         for wheel in WheelIndex:
             # Compute what rod rotation would give us the commanded angle
-            a = self.config.rad_per_turn[wheel]
-            b = self.config.steering_offset[wheel]
-            if a != 0:
-                self.n[wheel] = (self.state.theta_cmd[wheel] - b) / a
-            else:
-                self.n[wheel] = 0.0
+            # using inverse nonlinear calibration
+            angle_deg = np.rad2deg(self.state.theta_cmd[wheel])
+            t_rel = steering_deg_to_tacho(
+                angle_deg,
+                self.config.t_max_in[wheel],
+                self.config.t_max_out[wheel],
+                self.config.deg_max_in[wheel],
+                self.config.deg_max_out[wheel],
+                self.config.k_nonlinear
+            )
+            self.n[wheel] = t_rel + self.config.t_center[wheel]
 
         # Update measured angles
         self.update_measured_angles()

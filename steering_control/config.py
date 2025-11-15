@@ -45,21 +45,52 @@ class Config:
     tau_max: float = 50.0    # Maximum wheel torque (Nm)
     b_max: float = 0.3       # Maximum relative torque bias
 
-    # Calibration parameters (per wheel)
-    # theta_meas[i] = a[i] * n[i] + b[i]
-    rad_per_turn: Dict[WheelIndex, float] = field(default_factory=lambda: {
-        WheelIndex.FL: 0.1,
-        WheelIndex.FR: 0.1,
-        WheelIndex.RL: 0.1,
-        WheelIndex.RR: 0.1,
-    })
+    # Nonlinear calibration parameters (per wheel)
+    # Converts tachometer readings to steering angles using nonlinear function
+    # theta_meas[i] = tacho_to_steering_deg(n[i] - t_center[i], ...)
 
-    steering_offset: Dict[WheelIndex, float] = field(default_factory=lambda: {
+    # Tachometer value at center position (steering angle = 0)
+    t_center: Dict[WheelIndex, float] = field(default_factory=lambda: {
         WheelIndex.FL: 0.0,
         WheelIndex.FR: 0.0,
         WheelIndex.RL: 0.0,
         WheelIndex.RR: 0.0,
     })
+
+    # Tachometer value at max-in position (relative to center)
+    t_max_in: Dict[WheelIndex, float] = field(default_factory=lambda: {
+        WheelIndex.FL: 922.0,   # Wheel C
+        WheelIndex.FR: 701.0,   # Wheel A
+        WheelIndex.RL: 757.0,   # Wheel D
+        WheelIndex.RR: 945.0,   # Wheel B
+    })
+
+    # Tachometer value at max-out position (relative to center)
+    t_max_out: Dict[WheelIndex, float] = field(default_factory=lambda: {
+        WheelIndex.FL: -2276.0,  # Wheel C
+        WheelIndex.FR: -2382.0,  # Wheel A
+        WheelIndex.RL: -2394.0,  # Wheel D
+        WheelIndex.RR: -2354.0,  # Wheel B
+    })
+
+    # Steering angle at max-in position (degrees)
+    deg_max_in: Dict[WheelIndex, float] = field(default_factory=lambda: {
+        WheelIndex.FL: 24.0,  # Wheel C
+        WheelIndex.FR: 28.0,  # Wheel A
+        WheelIndex.RL: 21.0,  # Wheel D
+        WheelIndex.RR: 24.0,  # Wheel B
+    })
+
+    # Steering angle at max-out position (degrees)
+    deg_max_out: Dict[WheelIndex, float] = field(default_factory=lambda: {
+        WheelIndex.FL: -57.0,  # Wheel C
+        WheelIndex.FR: -61.0,  # Wheel A
+        WheelIndex.RL: -57.0,  # Wheel D
+        WheelIndex.RR: -58.0,  # Wheel B
+    })
+
+    # Nonlinearity shape parameter (0 = linear, >0 = more curve)
+    k_nonlinear: float = 0.5
 
     def __post_init__(self):
         """Validate configuration parameters."""
